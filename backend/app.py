@@ -83,8 +83,14 @@ def db_test():
 def home():
     return "Placement Preparation Portal Backend is running!"
 
+from mock_test import mock_test_bp
+app.register_blueprint(mock_test_bp)
+
+from results import results_bp
+app.register_blueprint(results_bp)
+
 with app.app_context():
     db.create_all()
+
 if __name__ == "__main__":
     app.run(debug=False)
-            
