@@ -71,9 +71,11 @@ def create_email_verification_blueprint(db, EmailOTP, mail):
                 "https://api.resend.com/emails",
                 data=json.dumps(payload).encode("utf-8"),
                 headers={
-                    "Authorization": f"Bearer {api_key}",
-                    "Content-Type": "application/json"
-                },
+    "Authorization": f"Bearer {api_key}",
+    "Content-Type": "application/json",
+    "Accept": "application/json",
+    "User-Agent": "PlacementPreparationPortal/1.0"
+},
                 method="POST"
             )
 
