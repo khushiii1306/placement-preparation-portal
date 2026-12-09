@@ -15,7 +15,8 @@ import {
 } from 'lucide-react';
 import { UserRole } from '../types';
 import { getCollegeByEmail, getCollegesList } from '../utils/collegeStorage';
-import { authenticateWithRole } from '../utils/rbac';
+import { apiRequest } from '../utils/api';
+import { saveAuthSession } from '../utils/rbac';
 import { getRegisteredStudentsList } from '../utils/studentStorage';
 
 interface LoginCardProps {
@@ -77,68 +78,85 @@ export const LoginCard: React.FC<LoginCardProps> = ({
     }
   }, [initialErrorMsg]);
 
-  const handleLoginSubmit = (e: React.FormEvent) => {
-    e.preventDefault();
-    const cleanEmail = email.trim().toLowerCase();
+  
+const handleLoginSubmit = async (e: React.FormEvent) => {
+  e.preventDefault();
 
-    if (!cleanEmail) {
-      setErrorMsg(
-        selectedRole === 'college'
-          ? 'Please enter your official university/college email.'
-          : selectedRole === 'admin'
-          ? 'Please enter your administrator email.'
-          : 'Please enter your email or portal ID.'
-      );
-      return;
+  const cleanEmail = email.trim().toLowerCase();
+
+  if (!cleanEmail || !password) {
+    setErrorMsg('Email and password are required.');
+    return;
+  }
+
+  setErrorMsg('');
+  setPendingWarning(null);
+  setIsLoading(true);
+
+  try {
+    const result = await apiRequest<{
+      message: string;
+      access_token: string;
+      user: {
+        id: number;
+        name: string;
+        email: string;
+        role: string;
+      };
+    }>('/api/login', {
+      method: 'POST',
+      body: JSON.stringify({
+        email: cleanEmail,
+        password,
+      }),
+    });
+
+    const roleMap: Record<string, UserRole> = {
+      STUDENT: 'student',
+      COLLEGE: 'college',
+      ADMIN: 'admin',
+    };
+
+    const actualRole = roleMap[result.user.role];
+
+    if (!actualRole) {
+      throw new Error('Invalid account role received from server.');
     }
-    if (!password.trim()) {
-      setErrorMsg('Please enter your password.');
-      return;
-    }
 
-    setErrorMsg('');
-    setPendingWarning(null);
-    setIsLoading(true);
+    saveAuthSession({
+      email: result.user.email,
+      role: actualRole,
+      name: result.user.name,
+      token: result.access_token,
+      loginTime: Date.now(),
+    });
 
-    setTimeout(() => {
-      setIsLoading(false);
+    const notice =
+      selectedRole !== actualRole
+        ? `Your account is registered as ${actualRole}. Redirecting to your correct dashboard.`
+        : undefined;
 
-      // Enforce strict Role-Based Authentication verification (email + password + stored role)
-      const authResult = authenticateWithRole(cleanEmail, password, selectedRole);
+    onLoginSuccess(
+      result.user.email,
+      actualRole,
+      undefined,
+      notice
+    );
 
-      if (!authResult.success) {
-        setErrorMsg(
-          authResult.error || 'Account not found. Please create an account first.'
-        );
-        return;
-      }
+  } catch (error) {
+    setErrorMsg(
+      error instanceof Error
+        ? error.message
+        : 'Unable to connect to the server.'
+    );
+  } finally {
+    setIsLoading(false);
+  }
+};
 
-      // If user credentials belonged to a non-ADMIN stored role, redirect them to their own dashboard!
-      if (authResult.redirected && authResult.redirectedToRole) {
-        if (authResult.redirectedToRole === 'student') {
-          onLoginSuccess(cleanEmail, 'student', undefined, authResult.message);
-        } else if (authResult.redirectedToRole === 'college') {
-          const colData = authResult.collegeData || getCollegeByEmail(cleanEmail);
-          onLoginSuccess(cleanEmail, 'college', colData, authResult.message);
-        } else if (authResult.redirectedToRole === 'admin') {
-          onLoginSuccess(cleanEmail, 'admin', undefined, authResult.message);
-        }
-        return;
-      }
 
-      if (selectedRole === 'college') {
-        const foundCollege = getCollegeByEmail(cleanEmail);
-        onLoginSuccess(cleanEmail, 'college', foundCollege);
-      } else if (selectedRole === 'admin') {
-        onLoginSuccess(cleanEmail, 'admin');
-      } else {
-        // Student login
-        onLoginSuccess(cleanEmail, 'student');
-      }
-    }, 350);
-  };
 
-  return (
+    return (
     <motion.div
       id="login-card-container"
       initial={{ opacity: 0, y: 15 }}

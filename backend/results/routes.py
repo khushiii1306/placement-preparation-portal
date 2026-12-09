@@ -1,20 +1,17 @@
 
-from flask import request, jsonify
-from app import db, User
+from flask import jsonify
+from app import db, User, role_required
+from flask_jwt_extended import get_jwt_identity
 from . import results_bp
 
 from mock_test.models import TestResult, MockTest, Question
 from results.models import ResultAnswer
 
 
-# Helper: Check student and result ownership
+# Helper: Get Logged-in Student and Verify Result Ownership
 def get_student_result(result_id):
-    student_id = request.args.get("student_id", type=int)
 
-    if not student_id:
-        return None, None, (
-            jsonify({"message": "Student ID is required"}), 400
-        )
+    student_id = int(get_jwt_identity())
 
     student = db.session.get(User, student_id)
 
@@ -38,6 +35,7 @@ def get_student_result(result_id):
 
 # API 1: View Particular Result
 @results_bp.route("/<int:result_id>", methods=["GET"])
+@role_required("STUDENT")
 def view_result(result_id):
 
     student, result, error = get_student_result(result_id)
@@ -48,6 +46,7 @@ def view_result(result_id):
     test = db.session.get(MockTest, result.mock_test_id)
 
     total = result.total_questions
+
     attempted = ResultAnswer.query.filter(
         ResultAnswer.result_id == result.id,
         ResultAnswer.selected_answer.isnot(None)
@@ -81,6 +80,7 @@ def view_result(result_id):
 
 # API 2: Answer Review
 @results_bp.route("/<int:result_id>/review", methods=["GET"])
+@role_required("STUDENT")
 def answer_review(result_id):
 
     student, result, error = get_student_result(result_id)
@@ -96,7 +96,9 @@ def answer_review(result_id):
 
     for answer in answers:
 
-        question = db.session.get(Question, answer.question_id)
+        question = db.session.get(
+            Question, answer.question_id
+        )
 
         if not question:
             continue
@@ -127,17 +129,17 @@ def answer_review(result_id):
 
 # API 3: Result History
 @results_bp.route("/history", methods=["GET"])
+@role_required("STUDENT")
 def result_history():
 
-    student_id = request.args.get("student_id", type=int)
-
-    if not student_id:
-        return jsonify({"message": "Student ID is required"}), 400
+    student_id = int(get_jwt_identity())
 
     student = db.session.get(User, student_id)
 
     if not student:
-        return jsonify({"message": "Student not found"}), 404
+        return jsonify({
+            "message": "Student not found"
+        }), 404
 
     results = TestResult.query.filter_by(
         student_id=student_id
@@ -149,7 +151,9 @@ def result_history():
 
     for result in results:
 
-        test = db.session.get(MockTest, result.mock_test_id)
+        test = db.session.get(
+            MockTest, result.mock_test_id
+        )
 
         total_marks = test.total_marks if test else 0
 
@@ -175,17 +179,17 @@ def result_history():
 
 # API 4: Performance Summary
 @results_bp.route("/performance", methods=["GET"])
+@role_required("STUDENT")
 def performance_summary():
 
-    student_id = request.args.get("student_id", type=int)
-
-    if not student_id:
-        return jsonify({"message": "Student ID is required"}), 400
+    student_id = int(get_jwt_identity())
 
     student = db.session.get(User, student_id)
 
     if not student:
-        return jsonify({"message": "Student not found"}), 404
+        return jsonify({
+            "message": "Student not found"
+        }), 404
 
     results = TestResult.query.filter_by(
         student_id=student_id
@@ -201,7 +205,9 @@ def performance_summary():
 
     for result in results:
 
-        test = db.session.get(MockTest, result.mock_test_id)
+        test = db.session.get(
+            MockTest, result.mock_test_id
+        )
 
         if test and test.total_marks > 0:
             percentages.append(
@@ -209,7 +215,8 @@ def performance_summary():
             )
 
     average_score = (
-        sum(scores) / len(scores) if scores else 0
+        sum(scores) / len(scores)
+        if scores else 0
     )
 
     highest_score = max(scores) if scores else 0
@@ -223,12 +230,14 @@ def performance_summary():
 
     for result in results[:5]:
 
-        test = db.session.get(MockTest, result.mock_test_id)
+        test = db.session.get(
+            MockTest, result.mock_test_id
+        )
 
         total_marks = test.total_marks if test else 0
 
         percentage = (
-            result.score / total_marks * 100
+            (result.score / total_marks) * 100
             if total_marks else 0
         )
 

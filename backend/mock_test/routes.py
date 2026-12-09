@@ -1,12 +1,13 @@
 
 from flask import request, jsonify
-from app import db, User
+from app import db, User, role_required
+from flask_jwt_extended import get_jwt_identity
 from . import mock_test_bp
 from .models import MockTest, Question, TestResult
 
-
 # API 1: Get All Mock Tests
 @mock_test_bp.route("/", methods=["GET"])
+@role_required("STUDENT")
 def get_mock_tests():
 
     tests = MockTest.query.all()
@@ -25,7 +26,9 @@ def get_mock_tests():
 
 
 # API 2: Get Questions of Selected Test
+# API 2: Get Questions of Selected Test
 @mock_test_bp.route("/<int:test_id>/questions", methods=["GET"])
+@role_required("STUDENT")
 def get_questions(test_id):
 
     test = db.session.get(MockTest, test_id)
@@ -58,20 +61,18 @@ def get_questions(test_id):
 
 
 # API 3: Submit Mock Test
+# API 3: Submit Mock Test
 @mock_test_bp.route("/<int:test_id>/submit", methods=["POST"])
+@role_required("STUDENT")
 def submit_test(test_id):
-
     from results.models import ResultAnswer
 
     data = request.get_json(silent=True) or {}
-
-    student_id = data.get("student_id")
+    student_id = int(get_jwt_identity())
     answers = data.get("answers")
 
-    if not student_id or not isinstance(answers, dict):
-        return jsonify({
-            "message": "Student ID and answers are required"
-        }), 400
+    if not isinstance(answers, dict):
+     return jsonify({"message": "Answers are required"}), 400
 
     test = db.session.get(MockTest, test_id)
 
@@ -199,13 +200,24 @@ def submit_test(test_id):
 
 
 # API 4: Get Student Previous Results
+# API 4: Get Student Previous Results
 @mock_test_bp.route("/results/<int:student_id>", methods=["GET"])
+@role_required("STUDENT")
 def get_student_results(student_id):
+
+    current_student_id = int(get_jwt_identity())
+
+    if current_student_id != student_id:
+        return jsonify({
+            "message": "Unauthorized access"
+        }), 403
 
     student = db.session.get(User, student_id)
 
     if not student:
-        return jsonify({"message": "Student not found"}), 404
+        return jsonify({
+            "message": "Student not found"
+        }), 404
 
     results = TestResult.query.filter_by(
         student_id=student_id
