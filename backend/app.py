@@ -21,11 +21,14 @@ load_dotenv()
 
 app = Flask(__name__)
 
+
 CORS(app, origins=[
     "https://placement-preparation-portal-kappa.vercel.app",
+    "https://placement-preparation-portal-p1uzt5k9y-placement-portal4.vercel.app",
     "http://localhost:3000",
     "http://127.0.0.1:3000"
 ])
+
 
 app.config["MAIL_SERVER"] = os.getenv("MAIL_SERVER")
 app.config["MAIL_PORT"] = int(os.getenv("MAIL_PORT", 587))
