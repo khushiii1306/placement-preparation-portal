@@ -1,10 +1,13 @@
 
 import secrets
 import hashlib
-from datetime import datetime, timedelta
+import os
+import json
+import urllib.request
+import urllib.error
 
+from datetime import datetime, timedelta
 from flask import Blueprint, request, jsonify
-from flask_mail import Message
 
 
 def create_email_verification_blueprint(db, EmailOTP, mail):
@@ -20,6 +23,11 @@ def create_email_verification_blueprint(db, EmailOTP, mail):
 
         if not email:
             return jsonify({"message": "Email is required"}), 400
+
+        api_key = os.getenv("RESEND_API_KEY")
+
+        if not api_key:
+            return jsonify({"message": "Email service is not configured"}), 500
 
         otp = str(secrets.randbelow(900000) + 100000)
         otp_hash = hashlib.sha256(otp.encode()).hexdigest()
@@ -44,31 +52,46 @@ def create_email_verification_blueprint(db, EmailOTP, mail):
 
             db.session.commit()
 
-            message = Message(
-                subject="Placement Portal - Email Verification OTP",
-                recipients=[email],
-                body=f"""
-Hello,
+            payload = {
+                "from": "Placement Preparation Portal <onboarding@resend.dev>",
+                "to": [email],
+                "subject": "Placement Portal - Email Verification OTP",
+                "html": f"""
+                    <h2>Placement Preparation Portal</h2>
+                    <p>Hello,</p>
+                    <p>Your email verification OTP is:</p>
+                    <h1>{otp}</h1>
+                    <p>This OTP is valid for 5 minutes.</p>
+                    <p>Please do not share this OTP with anyone.</p>
+                    <p>Regards,<br>Placement Preparation Portal Team</p>
+                """
+            }
 
-Your OTP for Placement Preparation Portal email verification is: {otp}
-
-This OTP is valid for 5 minutes.
-
-Please do not share this OTP with anyone.
-
-Regards,
-Placement Preparation Portal Team
-"""
+            req = urllib.request.Request(
+                "https://api.resend.com/emails",
+                data=json.dumps(payload).encode("utf-8"),
+                headers={
+                    "Authorization": f"Bearer {api_key}",
+                    "Content-Type": "application/json"
+                },
+                method="POST"
             )
 
-            mail.send(message)
+            with urllib.request.urlopen(req, timeout=20) as response:
+                response.read()
 
             return jsonify({
                 "message": "OTP sent successfully"
             }), 200
 
-        except Exception:
-            db.session.rollback()
+        except urllib.error.HTTPError as error:
+            print("Resend API error:", error.read().decode("utf-8", errors="replace"))
+            return jsonify({
+                "message": "Unable to send OTP. Please try again."
+            }), 500
+
+        except Exception as error:
+            print("OTP sending error:", str(error))
             return jsonify({
                 "message": "Unable to send OTP. Please try again."
             }), 500
